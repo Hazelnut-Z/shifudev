@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hp-printer-config
+  namespace: deviceshifu
+data:
+  driverProperties: '{}'
+  instructions: '{}'
+  telemetries: '{}'
+---
+apiVersion: shifu.edgenesis.io/v1alpha1
+kind: EdgeDevice
+metadata:
+  name: hp-printer
+  namespace: devices
+spec:
+  sku: HP-Laser-MFP-323sdnw
+  connection: Ethernet
+  address: ipp://192.168.2.76:631/ipp/print
+  protocol: IPP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deviceshifu-hp-printer
+  namespace: deviceshifu
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deviceshifu-hp-printer
+  template:
+    metadata:
+      labels:
+        app: deviceshifu-hp-printer
+    spec:
+      serviceAccountName: edgedevice-sa
+      containers:
+        - name: deviceshifu
+          image: registry.test.shifu.dev/shifuagent/deviceshifu-shifudev-5aa3fd05-9148-42ac-8be5-2ab0b920a7be@sha256:83720b4ba4ae999aafee10144e35a944f5db29063c57d22adfa17a86eea2e40d
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+          env:
+            - name: EDGEDEVICE_NAME
+              value: hp-printer
+            - name: EDGEDEVICE_NAMESPACE
+              value: devices
+            - name: SHIFU_API_GROUP
+              value: shifu.edgenesis.io
+            - name: SHIFU_API_VERSION
+              value: v1alpha1
+            - name: SHIFU_API_PLURAL
+              value: edgedevices
+            - name: MQTT_BROKER_ADDRESS
+              valueFrom:
+                secretKeyRef:
+                  name: shifu-mqtt
+                  key: MQTT_BROKER_ADDRESS
+                  optional: true
+            - name: MQTT_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: shifu-mqtt
+                  key: MQTT_USERNAME
+                  optional: true
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shifu-mqtt
+                  key: MQTT_PASSWORD
+                  optional: true
+          volumeMounts:
+            - name: config
+              mountPath: /etc/edgedevice/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: hp-printer-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: deviceshifu-hp-printer
+  namespace: deviceshifu
+spec:
+  selector:
+    app: deviceshifu-hp-printer
+  ports:
+    - port: 80
+      targetPort: 8080
